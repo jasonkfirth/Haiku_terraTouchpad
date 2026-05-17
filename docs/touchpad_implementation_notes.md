@@ -112,6 +112,11 @@ Held physical clicks occasionally miss a report. The driver keeps the last
 mapped button for a short time and a small number of packets so one missing raw
 click report does not become a release and press pair.
 
+The button band is only used to start a click. After the click has started,
+the held button follows the raw physical click state anywhere on the pad. This
+matters for dragging windows and files, because a drag naturally moves the
+finger away from the bottom click band.
+
 ## Movement And Gestures
 
 Haiku's input-server touchpad logic was originally tuned around Synaptics-style

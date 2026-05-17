@@ -402,8 +402,8 @@ index e61acb01..8620d9bc 100644
 +#define ELAN_BUTTON_AREA_DIVISOR 5
 +#define ELAN_LEFT_BUTTON 1
 +#define ELAN_RIGHT_BUTTON 2
-+#define ELAN_BUTTON_RELEASE_HOLD 300000
-+#define ELAN_BUTTON_RELEASE_PACKETS 3
++#define ELAN_BUTTON_RELEASE_HOLD 900000
++#define ELAN_BUTTON_RELEASE_PACKETS 12
 +
  #define	IETP_MAX_X_AXIS		0x0106
  #define	IETP_MAX_Y_AXIS		0x0107
@@ -647,6 +647,10 @@ index e61acb01..8620d9bc 100644
 +			The raw click bit occasionally drops while the pad is still
 +			physically held. Hold the last mapped button briefly so one
 +			bad report does not become a release/press pair.
++
++			Once a click starts in the button band, dragging may move the
++			finger into the middle of the pad. Continue honoring the held
++			button there; the button band is only needed to start a click.
 +		*/
 +		bigtime_t now = system_time();
 +		if (fingerCount > 1) {
@@ -657,8 +661,11 @@ index e61acb01..8620d9bc 100644
 +			fLastClickTime = now;
 +			fButtonReleaseCount = 0;
 +			info->buttons = static_cast<uint8>(mappedButtons);
-+		} else if (fLastButtons != 0 && inButtonBand
-+			&& now >= fLastClickTime) {
++		} else if (fLastButtons != 0 && rawButtons != 0) {
++			fLastClickTime = now;
++			fButtonReleaseCount = 0;
++			info->buttons = static_cast<uint8>(fLastButtons);
++		} else if (fLastButtons != 0 && now >= fLastClickTime) {
 +			bool withinReleaseHold
 +				= now - fLastClickTime < ELAN_BUTTON_RELEASE_HOLD;
 +			if (withinReleaseHold
