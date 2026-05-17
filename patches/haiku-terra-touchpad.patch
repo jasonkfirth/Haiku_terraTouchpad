@@ -404,7 +404,8 @@ index e61acb01..8620d9bc 100644
 +#define ELAN_RIGHT_BUTTON 2
 +#define ELAN_BUTTON_RELEASE_HOLD 900000
 +#define ELAN_BUTTON_RELEASE_PACKETS 12
-+
++#define ELAN_BUTTON_CONTACT_LOSS_HOLD 80000
++ 
  #define	IETP_MAX_X_AXIS		0x0106
  #define	IETP_MAX_Y_AXIS		0x0107
  
@@ -703,8 +704,16 @@ index e61acb01..8620d9bc 100644
 +		}
 +	} else {
 +		info->wheel_zdelta = 0;
-+		fLastButtons = 0;
-+		fButtonReleaseCount = 0;
++		if (fLastButtons != 0) {
++			bigtime_t now = system_time();
++			if (now >= fLastClickTime
++				&& now - fLastClickTime < ELAN_BUTTON_CONTACT_LOSS_HOLD) {
++				info->buttons = static_cast<uint8>(fLastButtons);
++			} else {
++				fLastButtons = 0;
++				fButtonReleaseCount = 0;
++			}
++		}
 +		fLastFingerCountForPinch = 0;
 +		fPinchDistance = 0;
  	}

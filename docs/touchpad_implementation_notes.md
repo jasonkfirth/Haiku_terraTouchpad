@@ -117,6 +117,12 @@ the held button follows the raw physical click state anywhere on the pad. This
 matters for dragging windows and files, because a drag naturally moves the
 finger away from the bottom click band.
 
+There is also a short contact-loss grace while a button is held. Some reports
+briefly show no valid finger contact even though the click is still physically
+down. Holding the button through that very small gap prevents Haiku from seeing
+a release and a new press, which would otherwise turn a drag into a double
+click.
+
 ## Movement And Gestures
 
 Haiku's input-server touchpad logic was originally tuned around Synaptics-style
