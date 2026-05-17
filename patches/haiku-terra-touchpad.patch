@@ -389,7 +389,7 @@ diff --git a/src/add-ons/kernel/drivers/input/i2c_elan/ELANDevice.cpp b/src/add-
 index e61acb01..8620d9bc 100644
 --- a/src/add-ons/kernel/drivers/input/i2c_elan/ELANDevice.cpp
 +++ b/src/add-ons/kernel/drivers/input/i2c_elan/ELANDevice.cpp
-@@ -22,11 +22,24 @@
+@@ -22,11 +22,22 @@
  #include <string.h>
  #include <unistd.h>
  #include <new>
@@ -407,8 +407,6 @@ index e61acb01..8620d9bc 100644
 +#define ELAN_BUTTON_AREA_DIVISOR 5
 +#define ELAN_LEFT_BUTTON 1
 +#define ELAN_RIGHT_BUTTON 2
-+#define ELAN_BUTTON_RELEASE_HOLD 900000
-+#define ELAN_BUTTON_RELEASE_PACKETS 12
 +#define ELAN_BUTTON_CONTACT_LOSS_HOLD 80000
 + 
  #define	IETP_MAX_X_AXIS		0x0106
@@ -445,12 +443,11 @@ index e61acb01..8620d9bc 100644
  ELANDevice::ELANDevice(device_node* parent, i2c_device_interface* i2c,
  	i2c_device i2cCookie)
  	:	fStatus(B_NO_INIT),
-@@ -48,9 +86,10 @@ ELANDevice::ELANDevice(device_node* parent, i2c_device_interface* i2c,
+@@ -48,9 +86,9 @@ ELANDevice::ELANDevice(device_node* parent, i2c_device_interface* i2c,
  		fI2C(i2c),
  		fI2CCookie(i2cCookie),
  		fLastButtons(0),
 - 		fClickCount(0),
-+		fButtonReleaseCount(0),
  		fLastClickTime(0),
 -		fClickSpeed(250000),
 +		fPinchDistance(0),
@@ -467,14 +464,13 @@ index e61acb01..8620d9bc 100644
  		sizeof(descriptorAddress), &fDescriptor, sizeof(fDescriptor));
  	if (fStatus != B_OK) {
  		ERROR("failed to fetch HID descriptor\n");
-@@ -109,7 +148,11 @@ ELANDevice::~ELANDevice()
+@@ -109,7 +148,10 @@ ELANDevice::~ELANDevice()
  status_t
  ELANDevice::Open(uint32 flags)
  {
 +	(void)flags;
  	atomic_add(&fOpenCount, 1);
 +	fLastButtons = 0;
-+	fButtonReleaseCount = 0;
 +	fLastClickTime = 0;
  	_Reset();
  
@@ -587,7 +583,7 @@ index e61acb01..8620d9bc 100644
  
  			w = MAX((wh >> 4) & 0xf, wh & 0xf);
  
-@@ -332,19 +405,139 @@ ELANDevice::_ReadAndParseReport(touchpad_movement *info, bigtime_t timeout, int
+@@ -332,19 +405,125 @@ ELANDevice::_ReadAndParseReport(touchpad_movement *info, bigtime_t timeout, int
  			sumz += z;
  
  			TRACE("x=%d, y=%d, z=%d, w=%d, wh=0x%x\n", x, y, z, w, wh);
@@ -653,8 +649,8 @@ index e61acb01..8620d9bc 100644
 +
 +		/*
 +			The raw click bit occasionally drops while the pad is still
-+			physically held. Hold the last mapped button briefly so one
-+			bad report does not become a release/press pair.
++			physically held. Once a click is active, keep it active while
++			there is still a single dragging finger on the pad.
 +
 +			Once a click starts in the button band, dragging may move the
 +			finger into the middle of the pad. Continue honoring the held
@@ -663,31 +659,15 @@ index e61acb01..8620d9bc 100644
 +		bigtime_t now = system_time();
 +		if (fingerCount > 1) {
 +			fLastButtons = 0;
-+			fButtonReleaseCount = 0;
 +		} else if (mappedButtons != 0) {
 +			fLastButtons = mappedButtons;
 +			fLastClickTime = now;
-+			fButtonReleaseCount = 0;
 +			info->buttons = static_cast<uint8>(mappedButtons);
-+		} else if (fLastButtons != 0 && rawButtons != 0) {
++		} else if (fLastButtons != 0) {
 +			fLastClickTime = now;
-+			fButtonReleaseCount = 0;
 +			info->buttons = static_cast<uint8>(fLastButtons);
-+		} else if (fLastButtons != 0 && now >= fLastClickTime) {
-+			bool withinReleaseHold
-+				= now - fLastClickTime < ELAN_BUTTON_RELEASE_HOLD;
-+			if (withinReleaseHold
-+				|| fButtonReleaseCount < ELAN_BUTTON_RELEASE_PACKETS) {
-+				if (!withinReleaseHold)
-+					fButtonReleaseCount++;
-+				info->buttons = static_cast<uint8>(fLastButtons);
-+			} else {
-+				fLastButtons = 0;
-+				fButtonReleaseCount = 0;
-+			}
 +		} else {
 +			fLastButtons = 0;
-+			fButtonReleaseCount = 0;
 +		}
 +
 +		if (fingerCount == 2 && pinchX0 >= 0 && pinchX1 >= 0
@@ -713,12 +693,14 @@ index e61acb01..8620d9bc 100644
 +		info->wheel_zdelta = 0;
 +		if (fLastButtons != 0) {
 +			bigtime_t now = system_time();
-+			if (now >= fLastClickTime
++			if (rawButtons != 0) {
++				fLastClickTime = now;
++				info->buttons = static_cast<uint8>(fLastButtons);
++			} else if (now >= fLastClickTime
 +				&& now - fLastClickTime < ELAN_BUTTON_CONTACT_LOSS_HOLD) {
 +				info->buttons = static_cast<uint8>(fLastButtons);
 +			} else {
 +				fLastButtons = 0;
-+				fButtonReleaseCount = 0;
 +			}
 +		}
 +		fLastFingerCountForPinch = 0;
@@ -941,12 +923,11 @@ diff --git a/src/add-ons/kernel/drivers/input/i2c_elan/ELANDevice.h b/src/add-on
 index 252477eb..4d961a14 100644
 --- a/src/add-ons/kernel/drivers/input/i2c_elan/ELANDevice.h
 +++ b/src/add-ons/kernel/drivers/input/i2c_elan/ELANDevice.h
-@@ -83,9 +83,10 @@ private:
+@@ -83,9 +83,9 @@ private:
  			i2c_device			fI2CCookie;
  
  			uint32				fLastButtons;
 -			uint32				fClickCount;
-+			uint32				fButtonReleaseCount;
  			bigtime_t			fLastClickTime;
 -			bigtime_t			fClickSpeed;
 +			int32				fPinchDistance;

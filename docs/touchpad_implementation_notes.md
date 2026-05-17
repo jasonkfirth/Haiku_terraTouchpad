@@ -108,14 +108,15 @@ The driver maps that one raw click bit by contact position:
 The mapping is only applied in an outer Y-axis click band. This avoids turning
 ordinary central motion into a drag when the raw click bit is noisy.
 
-Held physical clicks occasionally miss a report. The driver keeps the last
-mapped button for a short time and a small number of packets so one missing raw
-click report does not become a release and press pair.
+Held physical clicks occasionally miss the raw click bit while coordinates are
+still present. After a click starts, the driver keeps the last mapped button as
+long as one finger remains active, so a long drag does not time out just because
+the noisy raw click bit vanished.
 
 The button band is only used to start a click. After the click has started,
-the held button follows the raw physical click state anywhere on the pad. This
-matters for dragging windows and files, because a drag naturally moves the
-finger away from the bottom click band.
+the held button follows the dragging finger anywhere on the pad. This matters
+for dragging windows and files, because a drag naturally moves the finger away
+from the bottom click band.
 
 There is also a short contact-loss grace while a button is held. Some reports
 briefly show no valid finger contact even though the click is still physically
