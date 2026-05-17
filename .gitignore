@@ -1,0 +1,42 @@
+# Project: Haiku Terra Touchpad Port
+#
+# Purpose:
+#   Keep this release repository focused on the files we created for the
+#   Terra touchpad port.
+#
+# Responsibilities:
+#   - ignore old source trees, local checkouts, and build artifacts
+#   - allow the public documentation, scripts, patch, and release package
+#   - avoid accidentally committing unrelated Haiku or EC work
+#
+# This file intentionally does NOT contain:
+#   - machine-specific paths
+#   - remote deployment details
+#   - private credentials
+
+# Ignore everything by default. This repository is a small release wrapper,
+# not a full Haiku source checkout.
+*
+
+# Repository metadata and top-level documentation.
+!/.gitignore
+!/README.md
+
+# Public documentation created for this touchpad port.
+!/docs/
+!/docs/*.md
+
+# Reproducible build, lint, source-fetch, and package scripts.
+!/scripts/
+!/scripts/*.sh
+
+# Patch against the upstream Haiku tree.
+!/patches/
+!/patches/*.patch
+
+# Distribution artifacts we intentionally publish.
+!/dist/
+!/dist/README.md
+!/dist/*.hpkg
+
+# end of .gitignore

@@ -1,0 +1,884 @@
+diff --git a/src/add-ons/input_server/devices/mouse/movement_maker.cpp b/src/add-ons/input_server/devices/mouse/movement_maker.cpp
+index 3eb89f34..cfca5878 100644
+--- a/src/add-ons/input_server/devices/mouse/movement_maker.cpp
++++ b/src/add-ons/input_server/devices/mouse/movement_maker.cpp
+@@ -52,6 +52,8 @@
+ // magic constants
+ #define SYN_WIDTH				(4100)
+ #define SYN_HEIGHT				(3140)
++#define ELAN_PINCH_MIN_DELTA	(1)
++#define ELAN_PINCH_STEP			(12.0f)
+ 
+ 
+ static int32
+@@ -299,6 +301,8 @@ TouchpadMovement::TouchpadMovement()
+ 	fTapStarted = false;
+ 	fValidEdgeMotion = false;
+ 	fDoubleClick = false;
++	fPinchStarted = false;
++	fPinchRemainder = 0.0f;
+ }
+ 
+ TouchpadMovement::~TouchpadMovement() {
+@@ -382,8 +386,10 @@ TouchpadMovement::EventToMovement(const touchpad_movement* _event, mouse_movemen
+ 			|| two_or_more_fingers(event))
+ 		&& (event->xPosition != 0 || event->yPosition != 0)) {
+ 		// The touch pad is in touch with at least one finger
+-		if (!_CheckScrollingToMovement(event, movement))
++		if (!_CheckPinchToMovement(event, movement)
++			&& !_CheckScrollingToMovement(event, movement)) {
+ 			_MoveToMovement(event, movement);
++		}
+ 	} else
+ 		_NoTouchToMovement(event, movement);
+ 
+@@ -570,6 +576,8 @@ TouchpadMovement::_NoTouchToMovement(const touchpad_movement *event,
+ 
+ 	fScrollingStarted = false;
+ 	fMovementStarted = false;
++	fPinchStarted = false;
++	fPinchRemainder = 0.0f;
+ 	fLastEdgeMotion = 0;
+ 
+ 	if (fTapdragStarted
+@@ -616,6 +624,8 @@ void
+ TouchpadMovement::_MoveToMovement(const touchpad_movement *event, mouse_movement *movement)
+ {
+ 	CALLED();
++	fPinchStarted = false;
++	fPinchRemainder = 0.0f;
+ 
+ 	bool isStartOfMovement = false;
+ 	float pressure = 0;
+@@ -671,6 +681,45 @@ TouchpadMovement::_MoveToMovement(const touchpad_movement *event, mouse_movement
+ }
+ 
+ 
++bool
++TouchpadMovement::_CheckPinchToMovement(const touchpad_movement *event,
++	mouse_movement *movement)
++{
++	CALLED();
++
++	if (event->buttons != 0 || !two_fingers(event))
++		return false;
++
++	if (fPinchStarted
++		&& (event->wheel_zdelta >= -ELAN_PINCH_MIN_DELTA
++		&& event->wheel_zdelta <= ELAN_PINCH_MIN_DELTA)) {
++		return true;
++	}
++
++	if (event->wheel_zdelta < -ELAN_PINCH_MIN_DELTA
++		|| event->wheel_zdelta > ELAN_PINCH_MIN_DELTA) {
++		float pinchDelta = static_cast<float>(event->wheel_zdelta);
++		fPinchStarted = true;
++		fPinchRemainder += pinchDelta;
++		fMovementStarted = false;
++		fScrollingStarted = false;
++		fTapStarted = false;
++		fTapdragStarted = false;
++		fValidEdgeMotion = false;
++		fTapClicks = 0;
++		movement->wheel_ydelta = make_small(fPinchRemainder / ELAN_PINCH_STEP);
++		fPinchRemainder -= static_cast<float>(movement->wheel_ydelta)
++			* ELAN_PINCH_STEP;
++
++		return true;
++	}
++
++	fPinchStarted = false;
++	fPinchRemainder = 0.0f;
++	return false;
++}
++
++
+ /*!	Checks if this is a scrolling event or not, and also actually does the
+ 	scrolling work if it is.
+ 
+@@ -681,6 +730,8 @@ TouchpadMovement::_CheckScrollingToMovement(const touchpad_movement *event,
+ 	mouse_movement *movement)
+ {
+ 	CALLED();
++	fPinchStarted = false;
++	fPinchRemainder = 0.0f;
+ 
+ 	bool isSideScrollingV = false;
+ 	bool isSideScrollingH = false;
+diff --git a/src/add-ons/input_server/devices/mouse/movement_maker.h b/src/add-ons/input_server/devices/mouse/movement_maker.h
+index 24a56935..dcb1d39b 100644
+--- a/src/add-ons/input_server/devices/mouse/movement_maker.h
++++ b/src/add-ons/input_server/devices/mouse/movement_maker.h
+@@ -84,6 +84,8 @@ private:
+ 									mouse_movement *movement);
+ 	inline	bool				_CheckScrollingToMovement(const touchpad_movement *event,
+ 									mouse_movement *movement);
++	inline	bool				_CheckPinchToMovement(const touchpad_movement *event,
++									mouse_movement *movement);
+ 
+ 
+ 			bool				fMovementStarted;
+@@ -100,6 +102,8 @@ private:
+ 			float				fRestEdgeMotion;
+ 
+ 			bool				fDoubleClick;
++			bool				fPinchStarted;
++			float				fPinchRemainder;
+ 
+ 			bigtime_t			fClickLastTime;
+ 			int32				fClickCount;
+diff --git a/src/add-ons/kernel/busses/i2c/pch/pch_i2c_acpi.cpp b/src/add-ons/kernel/busses/i2c/pch/pch_i2c_acpi.cpp
+index ff70c543..849114a2 100644
+--- a/src/add-ons/kernel/busses/i2c/pch/pch_i2c_acpi.cpp
++++ b/src/add-ons/kernel/busses/i2c/pch/pch_i2c_acpi.cpp
+@@ -32,6 +32,7 @@ struct {
+ 	{"80860AAC", PCH_ATOM},
+ 	{"80865AAC", PCH_ATOM},
+ 	{"80860F41", PCH_ATOM},
++	{"808622C1", PCH_ATOM},
+ 	{"808662C1", PCH_ATOM},
+ 	{"AMD0010", PCH_ATOM},
+ 	{"AMDI0010", PCH_ATOM},
+@@ -280,4 +281,3 @@ driver_module_info gPchI2cAcpiDevice = {
+ 	NULL,	// device removed
+ };
+ 
+-
+diff --git a/src/add-ons/kernel/drivers/input/i2c_elan/Driver.cpp b/src/add-ons/kernel/drivers/input/i2c_elan/Driver.cpp
+index 34b1dad0..71637a9c 100644
+--- a/src/add-ons/kernel/drivers/input/i2c_elan/Driver.cpp
++++ b/src/add-ons/kernel/drivers/input/i2c_elan/Driver.cpp
+@@ -24,7 +24,9 @@
+ 
+ #include <new>
+ #include <stdio.h>
++#include <cstdlib>
+ #include <string.h>
++#include <cstring>
+ 
+ 
+ 
+@@ -114,6 +116,7 @@ i2c_elan_init_device(void *driverCookie, void **cookie)
+ static void
+ i2c_elan_uninit_device(void *_cookie)
+ {
++	(void)_cookie;
+ 
+ }
+ 
+@@ -121,6 +124,7 @@ i2c_elan_uninit_device(void *_cookie)
+ static status_t
+ i2c_elan_open(void *initCookie, const char *path, int flags, void **_cookie)
+ {
++	(void)initCookie;
+ 	TRACE("open(%s, %" B_PRIu32 ", %p)\n", path, flags, _cookie);
+ 
+ 	elan_driver_cookie *cookie = new(std::nothrow) elan_driver_cookie();
+@@ -129,14 +133,14 @@ i2c_elan_open(void *initCookie, const char *path, int flags, void **_cookie)
+ 
+ 	MutexLocker locker(sDriverLock);
+ 
+-	ELANDevice *elan = (ELANDevice *)gDeviceList->FindDevice(path);
++	ELANDevice *elan = static_cast<ELANDevice *>(gDeviceList->FindDevice(path));
+ 	TRACE("  path %s: handler %p (elan)\n", path, elan);
+ 
+ 	cookie->elanDevice = elan;
+ 
+ 	status_t result = elan == NULL ? B_ENTRY_NOT_FOUND : B_OK;
+ 	if (result == B_OK)
+-		result = elan->Open(flags);
++		result = elan->Open(static_cast<uint32>(flags));
+ 
+ 	if (result != B_OK) {
+ 		delete cookie;
+@@ -152,6 +156,9 @@ i2c_elan_open(void *initCookie, const char *path, int flags, void **_cookie)
+ static status_t
+ i2c_elan_read(void *_cookie, off_t position, void *buffer, size_t *numBytes)
+ {
++	(void)_cookie;
++	(void)position;
++	(void)buffer;
+ 	TRACE_ALWAYS("unhandled read on i2c_elan\n");
+ 	*numBytes = 0;
+ 	return B_ERROR;
+@@ -162,6 +169,9 @@ static status_t
+ i2c_elan_write(void *_cookie, off_t position, const void *buffer,
+ 	size_t *numBytes)
+ {
++	(void)_cookie;
++	(void)position;
++	(void)buffer;
+ 	TRACE_ALWAYS("unhandled write on i2c_elan\n");
+ 	*numBytes = 0;
+ 	return B_ERROR;
+@@ -171,7 +181,7 @@ i2c_elan_write(void *_cookie, off_t position, const void *buffer,
+ static status_t
+ i2c_elan_control(void *_cookie, uint32 op, void *buffer, size_t length)
+ {
+-	elan_driver_cookie *cookie = (elan_driver_cookie *)_cookie;
++	elan_driver_cookie *cookie = static_cast<elan_driver_cookie *>(_cookie);
+ 
+ 	TRACE("control(%p, %" B_PRIu32 ", %p, %" B_PRIuSIZE ")\n", cookie, op, buffer, length);
+ 	return cookie->elanDevice->Control(op, buffer, length);
+@@ -181,7 +191,7 @@ i2c_elan_control(void *_cookie, uint32 op, void *buffer, size_t length)
+ static status_t
+ i2c_elan_close(void *_cookie)
+ {
+-	elan_driver_cookie *cookie = (elan_driver_cookie *)_cookie;
++	elan_driver_cookie *cookie = static_cast<elan_driver_cookie *>(_cookie);
+ 
+ 	TRACE("close(%p)\n", cookie);
+ 	return cookie->elanDevice->Close();
+@@ -191,7 +201,7 @@ i2c_elan_close(void *_cookie)
+ static status_t
+ i2c_elan_free(void *_cookie)
+ {
+-	elan_driver_cookie *cookie = (elan_driver_cookie *)_cookie;
++	elan_driver_cookie *cookie = static_cast<elan_driver_cookie *>(_cookie);
+ 	TRACE("free(%p)\n", cookie);
+ 
+ 	mutex_lock(&sDriverLock);
+@@ -221,7 +231,7 @@ static bool is_elan_name(const char *name) {
+ 		if (strcmp(name, elan_iic_devs[i]) == 0)
+ 			return true;
+ 	return false;
+-};
++}
+ 
+ static float
+ i2c_elan_support(device_node *parent)
+@@ -249,13 +259,13 @@ i2c_elan_support(device_node *parent)
+ 	if (sDeviceManager->get_attr_string(parent, ACPI_DEVICE_HID_ITEM, &name,
+ 					    false) == B_OK && is_elan_name(name)) {
+ 		TRACE("i2c_elan_support found an elan i2c device\n");
+-		return 0.6;
++		return 0.6f;
+ 	}
+ 
+ 	if (sDeviceManager->get_attr_string(parent, ACPI_DEVICE_CID_ITEM, &name,
+ 		false) == B_OK && is_elan_name(name)) {
+ 		TRACE("i2c_elan_support found a compatible elan i2c device\n");
+-		return 0.6;
++		return 0.6f;
+ 	}
+ 
+ 	return 0.0;
+@@ -267,9 +277,10 @@ i2c_elan_register_device(device_node *node)
+ 	CALLED();
+ 
+ 	device_attr attrs[] = {
+-		{ B_DEVICE_PRETTY_NAME, B_STRING_TYPE, { .string = "I2C ELAN Device" }},
+-		{ NULL }
++		{ B_DEVICE_PRETTY_NAME, B_STRING_TYPE, { 0 } },
++		{ NULL, 0, { 0 } },
+ 	};
++	attrs[0].value.string = "I2C ELAN Device";
+ 
+ 	return sDeviceManager->register_node(node, I2C_ELAN_DRIVER_NAME, attrs,
+ 		NULL, NULL);
+@@ -282,7 +293,7 @@ i2c_elan_init_driver(device_node *node, void **driverCookie)
+ 	CALLED();
+ 
+ 	elan_driver_cookie *device
+-		= (elan_driver_cookie *)calloc(1, sizeof(elan_driver_cookie));
++	= static_cast<elan_driver_cookie *>(calloc(1, sizeof(elan_driver_cookie)));
+ 	if (device == NULL)
+ 		return B_NO_MEMORY;
+ 
+@@ -293,8 +304,9 @@ i2c_elan_init_driver(device_node *node, void **driverCookie)
+ 	i2c_device				i2c_cookie;
+ 
+ 	parent = sDeviceManager->get_parent_node(node);
+-	sDeviceManager->get_driver(parent, (driver_module_info **)&i2c,
+-		(void **)&i2c_cookie);
++	sDeviceManager->get_driver(parent,
++		reinterpret_cast<driver_module_info **>(&i2c),
++		reinterpret_cast<void **>(&i2c_cookie));
+ 	sDeviceManager->put_node(parent);
+ 
+ 	mutex_lock(&sDriverLock);
+@@ -315,7 +327,7 @@ static void
+ i2c_elan_uninit_driver(void *driverCookie)
+ {
+ 	CALLED();
+-	elan_driver_cookie *device = (elan_driver_cookie*)driverCookie;
++	elan_driver_cookie *device = static_cast<elan_driver_cookie *>(driverCookie);
+ 
+ 	free(device);
+ }
+@@ -325,7 +337,7 @@ static status_t
+ i2c_elan_register_child_devices(void *cookie)
+ {
+ 	CALLED();
+-	elan_driver_cookie *device = (elan_driver_cookie*)cookie;
++	elan_driver_cookie *device = static_cast<elan_driver_cookie *>(cookie);
+ 	ELANDevice* elanDevice = device->elanDevice;
+ 	if (elanDevice == NULL)
+ 		return B_OK;
+@@ -397,8 +409,10 @@ driver_module_info i2c_elan_driver_module = {
+ 	i2c_elan_init_driver,
+ 	i2c_elan_uninit_driver,
+ 	i2c_elan_register_child_devices,
+-	NULL,	// rescan
+-	NULL,	// removed
++	NULL,	// rescan child devices
++	NULL,	// device removed
++	NULL,	// suspend
++	NULL,	// resume
+ };
+ 
+ 
+@@ -427,13 +441,13 @@ struct device_module_info i2c_elan_device_module = {
+ 
+ 
+ module_dependency module_dependencies[] = {
+-	{ B_DEVICE_MANAGER_MODULE_NAME, (module_info **)&sDeviceManager },
++	{ B_DEVICE_MANAGER_MODULE_NAME, reinterpret_cast<module_info **>(&sDeviceManager) },
+ 	{}
+ };
+ 
+ 
+ module_info *modules[] = {
+-	(module_info *)&i2c_elan_driver_module,
+-	(module_info *)&i2c_elan_device_module,
++	reinterpret_cast<module_info *>(&i2c_elan_driver_module),
++	reinterpret_cast<module_info *>(&i2c_elan_device_module),
+ 	NULL
+ };
+diff --git a/src/add-ons/kernel/drivers/input/i2c_elan/Driver.h b/src/add-ons/kernel/drivers/input/i2c_elan/Driver.h
+index 3e51f297..a72c5152 100644
+--- a/src/add-ons/kernel/drivers/input/i2c_elan/Driver.h
++++ b/src/add-ons/kernel/drivers/input/i2c_elan/Driver.h
+@@ -21,13 +21,24 @@ extern DeviceList *gDeviceList;
+ 
+ 
+ //#define TRACE_I2C_ELAN
++
++#ifdef TRACE
++#	undef TRACE
++#endif
++#ifdef ERROR
++#	undef ERROR
++#endif
++#ifdef TRACE_ALWAYS
++#	undef TRACE_ALWAYS
++#endif
++
+ #ifdef TRACE_I2C_ELAN
+-#	define TRACE(x...) dprintf(DRIVER_NAME ": " x)
++#	define TRACE(...) dprintf(DRIVER_NAME ": " __VA_ARGS__)
+ #else
+-#	define TRACE(x...)
++#	define TRACE(...)
+ #endif
+-#define ERROR(x...) dprintf(DRIVER_NAME ": " x)
+-#define TRACE_ALWAYS(x...)	dprintf(DRIVER_NAME ": " x)
++#define ERROR(...) dprintf(DRIVER_NAME ": " __VA_ARGS__)
++#define TRACE_ALWAYS(...)	dprintf(DRIVER_NAME ": " __VA_ARGS__)
+ #define CALLED() 			TRACE("CALLED %s\n", __PRETTY_FUNCTION__)
+ 
+ #endif //_I2C_ELAN_DRIVER_H_
+diff --git a/src/add-ons/kernel/drivers/input/i2c_elan/ELANDevice.cpp b/src/add-ons/kernel/drivers/input/i2c_elan/ELANDevice.cpp
+index e61acb01..8620d9bc 100644
+--- a/src/add-ons/kernel/drivers/input/i2c_elan/ELANDevice.cpp
++++ b/src/add-ons/kernel/drivers/input/i2c_elan/ELANDevice.cpp
+@@ -22,11 +22,25 @@
+ #include <string.h>
+ #include <unistd.h>
+ #include <new>
++#include <cstring>
++#include <algorithm>
+ 
+ #define LO_ELAN_REPORT_SIZE 32
+ #define HI_ELAN_REPORT_SIZE 37
+ #define MIN_ELAN_REPORT  11
+ 
++#define ELAN_MAX_FINGERS 5
++#define ELAN_FINGER_DATA_LEN 5
++#define ELAN_BUTTON_MASK 0x07
++#define ELAN_CONTACT_SHIFT 3
++#define ELAN_CONTACT_MASK 0x1f
++#define ELAN_NORMAL_FINGER_WIDTH 4
++#define ELAN_BUTTON_AREA_DIVISOR 5
++#define ELAN_LEFT_BUTTON 1
++#define ELAN_RIGHT_BUTTON 2
++#define ELAN_BUTTON_RELEASE_HOLD 300000
++#define ELAN_BUTTON_RELEASE_PACKETS 3
++
+ #define	IETP_MAX_X_AXIS		0x0106
+ #define	IETP_MAX_Y_AXIS		0x0107
+ 
+@@ -34,6 +48,30 @@
+ #define	IETP_CTRL_ABSOLUTE	0x0001
+ #define	IETP_CTRL_STANDARD	0x0000
+ 
++
++static int32
++integer_sqrt(uint64 value)
++{
++	uint64 bit = static_cast<uint64>(1) << 62;
++	uint64 result = 0;
++
++	while (bit > value)
++		bit >>= 2;
++
++	while (bit != 0) {
++		if (value >= result + bit) {
++			value -= result + bit;
++			result = (result >> 1) + bit;
++		} else
++			result >>= 1;
++
++		bit >>= 2;
++	}
++
++	return static_cast<int32>(result);
++}
++
++
+ ELANDevice::ELANDevice(device_node* parent, i2c_device_interface* i2c,
+ 	i2c_device i2cCookie)
+ 	:	fStatus(B_NO_INIT),
+@@ -48,9 +86,10 @@ ELANDevice::ELANDevice(device_node* parent, i2c_device_interface* i2c,
+ 		fI2C(i2c),
+ 		fI2CCookie(i2cCookie),
+ 		fLastButtons(0),
+- 		fClickCount(0),
++		fButtonReleaseCount(0),
+ 		fLastClickTime(0),
+-		fClickSpeed(250000),
++		fPinchDistance(0),
++		fLastFingerCountForPinch(0),
+ 		fReportStatus(B_NO_INIT),
+ 		fCurrentReportLength(0),
+ 		fBusyCount(0)
+@@ -60,7 +99,7 @@ ELANDevice::ELANDevice(device_node* parent, i2c_device_interface* i2c,
+ 	uint16 descriptorAddress = 1;
+ 	// fetch HID descriptor
+ 	CALLED();
+-	fStatus = _FetchBuffer((uint8*)&descriptorAddress,
++	fStatus = _FetchBuffer(reinterpret_cast<uint8 *>(&descriptorAddress),
+ 		sizeof(descriptorAddress), &fDescriptor, sizeof(fDescriptor));
+ 	if (fStatus != B_OK) {
+ 		ERROR("failed to fetch HID descriptor\n");
+@@ -109,7 +148,11 @@ ELANDevice::~ELANDevice()
+ status_t
+ ELANDevice::Open(uint32 flags)
+ {
++	(void)flags;
+ 	atomic_add(&fOpenCount, 1);
++	fLastButtons = 0;
++	fButtonReleaseCount = 0;
++	fLastClickTime = 0;
+ 	_Reset();
+ 
+ 	return B_OK;
+@@ -149,7 +192,8 @@ ELANDevice::_MaybeScheduleTransfer(int type, int id, int reportSize)
+ 
+ 	TRACE("scheduling interrupt transfer of %u bytes\n",
+ 		reportSize);
+-	return _FetchReport(type, id, reportSize);
++	return _FetchReport(static_cast<uint8>(type), static_cast<uint8>(id),
++		static_cast<size_t>(reportSize));
+ }
+ 
+ void
+@@ -170,7 +214,8 @@ ELANDevice::Control(uint32 op, void *buffer,
+ 			if (!IS_USER_ADDRESS(buffer))
+ 				return B_BAD_ADDRESS;
+ 
+-			if (user_strlcpy((char *)buffer, "Elantech I2C touchpad", length) > 0)
++                        if (user_strlcpy(static_cast<char *>(buffer),
++				"Elantech I2C touchpad", length) > 0)
+ 				return B_OK;
+ 
+ 			return B_ERROR;
+@@ -189,7 +234,8 @@ ELANDevice::Control(uint32 op, void *buffer,
+ 			if (length < sizeof(touchpad_read))
+ 				return B_BUFFER_OVERFLOW;
+ 
+-			if (user_memcpy(&read.timeout, &(((touchpad_read*)buffer)->timeout),
++			const touchpad_read* typedBuffer = static_cast<const touchpad_read *>(buffer);
++			if (user_memcpy(&read.timeout, &(typedBuffer->timeout),
+ 					sizeof(bigtime_t)) != B_OK)
+ 				return B_BAD_ADDRESS;
+ 
+@@ -290,9 +336,11 @@ ELANDevice::_ReadAndParseReport(touchpad_movement *info, bigtime_t timeout, int
+ 		return B_BUSY;
+ 	}
+ 
++	size_t reportLength = MIN(TRANSFER_BUFFER_SIZE,
++		static_cast<size_t>(fCurrentReportLength));
+ 	uint8 report_copy[TRANSFER_BUFFER_SIZE];
+ 	memset(report_copy, 0, TRANSFER_BUFFER_SIZE);
+-	memcpy(report_copy, fCurrentReport, MIN(TRANSFER_BUFFER_SIZE, fCurrentReportLength));
++	memcpy(report_copy, fCurrentReport, reportLength);
+ 	atomic_add(&fBusyCount, -1);
+ 
+ 	memset(info, 0, sizeof(*info));
+@@ -300,29 +348,54 @@ ELANDevice::_ReadAndParseReport(touchpad_movement *info, bigtime_t timeout, int
+ 	if (report_copy[0] == 0 || report_copy[0] == 0xff)
+ 		return B_OK;
+ 
+-	info->buttons = report_copy[0] & 0x7;
+-	uint8 fingers = (report_copy[0] >> 3) & 0x1f;
++	uint8 rawButtons = report_copy[0] & ELAN_BUTTON_MASK;
++	uint8 fingers = (report_copy[0] >> ELAN_CONTACT_SHIFT)
++		& ELAN_CONTACT_MASK;
+ 	info->fingers = fingers;
+-	TRACE("buttons=%x, fingers=%x\n", info->buttons, fingers);
+-	const uint8 *fingerData = fCurrentReport + 1;
++	TRACE("raw buttons=%x, fingers=%x\n", rawButtons, fingers);
++
++	/*
++		Linux and ChromeOS EC both treat ELAN finger records as packed.
++		The contact bitmap keeps the logical finger id, but inactive ids
++		do not reserve five bytes in the report.
++	*/
++	size_t fingerDataOffset = 1;
+ 	int fingerCount = 0;
+ 	int sumx = 0, sumy = 0, sumz = 0, sumw = 0;
+-	for (int finger = 0; finger < 5; finger++, fingerData += 5)
+-		if (fingers & (1 << finger)) {
++	int pinchX0 = -1;
++	int pinchX1 = -1;
++	int pinchY0 = -1;
++	int pinchY1 = -1;
++	for (int finger = 0; finger < ELAN_MAX_FINGERS; finger++) {
++		if ((fingers & (1 << finger)) != 0) {
++			if (fingerDataOffset + ELAN_FINGER_DATA_LEN > reportLength) {
++				TRACE_ALWAYS("short ELAN report for finger %d\n", finger);
++				break;
++			}
++
++			const uint8 *fingerData = report_copy + fingerDataOffset;
++			const int packedIndex = fingerCount;
+ 			TRACE("finger %d:\n", finger);
+ 			uint8 wh;
+ 			int x, y, w;
+ 			if (fHighPrecision) {
++				size_t whOffset = static_cast<size_t>(30 + packedIndex);
++				if (whOffset >= reportLength) {
++					TRACE_ALWAYS("short high precision ELAN report "
++						"for finger %d\n", finger);
++					break;
++				}
++
+ 				x = fingerData[0] << 8 | fingerData[1];
+ 				y = fingerData[2] << 8 | fingerData[3];
+-				wh = report_copy[30 + finger];
++				wh = report_copy[whOffset];
+ 			} else {
+ 				x = (fingerData[0] & 0xf0) << 4 | fingerData[1];
+ 				y = (fingerData[0] & 0x0f) << 8 | fingerData[2];
+ 				wh = fingerData[3];
+ 			}
+ 
+-			int z = fingerData[4];
++			uint8 z = fingerData[4];
+ 
+ 			w = MAX((wh >> 4) & 0xf, wh & 0xf);
+ 
+@@ -332,19 +405,124 @@ ELANDevice::_ReadAndParseReport(touchpad_movement *info, bigtime_t timeout, int
+ 			sumz += z;
+ 
+ 			TRACE("x=%d, y=%d, z=%d, w=%d, wh=0x%x\n", x, y, z, w, wh);
++			if (fingerCount == 0) {
++				pinchX0 = x;
++				pinchY0 = y;
++			} else if (fingerCount == 1) {
++				pinchX1 = x;
++				pinchY1 = y;
++			}
+ 
+ 			fingerCount++;
++			fingerDataOffset += ELAN_FINGER_DATA_LEN;
+ 		}
++	}
+ 	if (fingerCount > 0) {
+-		info->xPosition = sumx / fingerCount;
+-		info->yPosition = sumy / fingerCount;
+-		info->zPressure = sumz / fingerCount;
+-		info->fingerWidth = MIN(12, sumw / fingerCount);
++		const int averageX = sumx / fingerCount;
++		const int averageY = sumy / fingerCount;
++		const int averageZ = sumz / fingerCount;
++		const int averageW = sumw / fingerCount;
++
++		info->xPosition = static_cast<uint32>(averageX);
++		info->yPosition = static_cast<uint32>(averageY);
++		info->zPressure = static_cast<uint8>(averageZ);
++
++		/* Translate ELAN contacts into Synaptics-style `fingerWidth` values. */
++		if (fingerCount == 2)
++			info->fingerWidth = 0;
++		else if (fingerCount > 2)
++			info->fingerWidth = 1;
++		else {
++			info->fingerWidth = static_cast<uint8>(MIN(12, averageW));
++			if (info->fingerWidth < ELAN_NORMAL_FINGER_WIDTH)
++				info->fingerWidth = ELAN_NORMAL_FINGER_WIDTH;
++		}
++
++		uint32 buttonBand = fHardwareSpecs.areaEndY / ELAN_BUTTON_AREA_DIVISOR;
++		bool inButtonBand = buttonBand > 0
++			&& (info->yPosition < buttonBand
++				|| info->yPosition > fHardwareSpecs.areaEndY - buttonBand);
++		uint32 mappedButtons = 0;
++
++		/*
++			Terra exposes a clickpad-style button: the packet says only
++			"clicked", not "left" or "right". Map that single raw button
++			from finger position, and only while the contact is in a button
++			band. This also keeps the noisy central click bit from turning
++			ordinary motion into a drag.
++		*/
++		if (rawButtons != 0 && fingerCount == 1 && inButtonBand) {
++			uint32 buttonSplit = fHardwareSpecs.areaEndX / 2;
++			if ((rawButtons & ~ELAN_LEFT_BUTTON) != 0)
++				mappedButtons = rawButtons;
++			else if (buttonSplit > 0 && info->xPosition >= buttonSplit)
++				mappedButtons = ELAN_RIGHT_BUTTON;
++			else
++				mappedButtons = ELAN_LEFT_BUTTON;
++		}
++
++		/*
++			The raw click bit occasionally drops while the pad is still
++			physically held. Hold the last mapped button briefly so one
++			bad report does not become a release/press pair.
++		*/
++		bigtime_t now = system_time();
++		if (fingerCount > 1) {
++			fLastButtons = 0;
++			fButtonReleaseCount = 0;
++		} else if (mappedButtons != 0) {
++			fLastButtons = mappedButtons;
++			fLastClickTime = now;
++			fButtonReleaseCount = 0;
++			info->buttons = static_cast<uint8>(mappedButtons);
++		} else if (fLastButtons != 0 && inButtonBand
++			&& now >= fLastClickTime) {
++			bool withinReleaseHold
++				= now - fLastClickTime < ELAN_BUTTON_RELEASE_HOLD;
++			if (withinReleaseHold
++				|| fButtonReleaseCount < ELAN_BUTTON_RELEASE_PACKETS) {
++				if (!withinReleaseHold)
++					fButtonReleaseCount++;
++				info->buttons = static_cast<uint8>(fLastButtons);
++			} else {
++				fLastButtons = 0;
++				fButtonReleaseCount = 0;
++			}
++		} else {
++			fLastButtons = 0;
++			fButtonReleaseCount = 0;
++		}
++
++		if (fingerCount == 2 && pinchX0 >= 0 && pinchX1 >= 0
++			&& pinchY0 >= 0 && pinchY1 >= 0) {
++			const int64 pinchDx = pinchX0 - pinchX1;
++			const int64 pinchDy = pinchY0 - pinchY1;
++			const uint64 distanceSquared
++				= static_cast<uint64>(pinchDx * pinchDx)
++				+ static_cast<uint64>(pinchDy * pinchDy);
++			const int32 currentDistance = integer_sqrt(distanceSquared);
++			if (fLastFingerCountForPinch == 2)
++				info->wheel_zdelta = currentDistance - fPinchDistance;
++			else
++				info->wheel_zdelta = 0;
++			fPinchDistance = currentDistance;
++			fLastFingerCountForPinch = 2;
++		} else {
++			info->wheel_zdelta = 0;
++			fLastFingerCountForPinch = 0;
++			fPinchDistance = 0;
++		}
++	} else {
++		info->wheel_zdelta = 0;
++		fLastButtons = 0;
++		fButtonReleaseCount = 0;
++		fLastFingerCountForPinch = 0;
++		fPinchDistance = 0;
+ 	}
+ 
+-	TRACE("Resulting position=[%d, %d, %d, %d]\n",
++	TRACE("Resulting position=[%d, %d, %d, %d], buttons=%x\n",
+ 		info->xPosition, info->yPosition, info->zPressure,
+-		info->fingerWidth);
++		info->fingerWidth, info->buttons);
+ 
+ 	return B_OK;
+ }
+@@ -354,7 +532,9 @@ void
+ ELANDevice::_UnstallCallback(void *cookie, status_t status, void *data,
+ 	size_t actualLength)
+ {
+-	ELANDevice *device = (ELANDevice *)cookie;
++	(void)data;
++	(void)actualLength;
++	ELANDevice *device = static_cast<ELANDevice *>(cookie);
+ 	if (status != B_OK) {
+ 		TRACE_ALWAYS("Unable to unstall device: %s\n", strerror(status));
+ 	}
+@@ -368,7 +548,9 @@ void
+ ELANDevice::_TransferCallback(void *cookie, status_t status, void *data,
+ 	size_t actualLength)
+ {
+-	ELANDevice *device = (ELANDevice *)cookie;
++	(void)data;
++	(void)actualLength;
++	ELANDevice *device = static_cast<ELANDevice *>(cookie);
+ 
+ 	atomic_set(&device->fTransferScheduled, 0);
+ 	device->_SetReport(status, device->fTransferBuffer, actualLength);
+@@ -386,8 +568,8 @@ ELANDevice::_Reset()
+ 	snooze(1000);
+ 
+ 	uint8 cmd[] = {
+-		(uint8)(fDescriptor.wCommandRegister & 0xff),
+-		(uint8)(fDescriptor.wCommandRegister >> 8),
++		static_cast<uint8>(fDescriptor.wCommandRegister & 0xff),
++		static_cast<uint8>(fDescriptor.wCommandRegister >> 8),
+ 		0,
+ 		I2C_HID_CMD_RESET,
+ 	};
+@@ -408,8 +590,8 @@ ELANDevice::_SetPower(uint8 power)
+ {
+ 	CALLED();
+ 	uint8 cmd[] = {
+-		(uint8)(fDescriptor.wCommandRegister & 0xff),
+-		(uint8)(fDescriptor.wCommandRegister >> 8),
++		static_cast<uint8>(fDescriptor.wCommandRegister & 0xff),
++		static_cast<uint8>(fDescriptor.wCommandRegister >> 8),
+ 		power,
+ 		I2C_HID_CMD_SET_POWER
+ 	};
+@@ -422,14 +604,15 @@ status_t
+ ELANDevice::_ReadRegister(uint16_t reg, size_t length, void *value)
+ {
+ 	uint8_t cmd[2] = {
+-		(uint8_t) (reg & 0xff), (uint8_t) ((reg >> 8) & 0xff) };
++		static_cast<uint8_t>(reg & 0xff),
++		static_cast<uint8_t>((reg >> 8) & 0xff) };
+ 	status_t status = _FetchBuffer(cmd, sizeof(cmd), fTransferBuffer,
+ 		length);
+ 	TRACE("Read register 0x%04x with value 0x%02x 0x%02x status=%d\n",
+ 		reg, fTransferBuffer[0], fTransferBuffer[1], status);
+ 	if (status != B_OK)
+ 		return status;
+-	memcpy(value, fTransferBuffer, length);
++	memcpy(value, fTransferBuffer, static_cast<size_t>(length));
+ 	return B_OK;
+ }
+ 
+@@ -437,12 +620,14 @@ ELANDevice::_ReadRegister(uint16_t reg, size_t length, void *value)
+ status_t
+ ELANDevice::_WriteRegister(uint16_t reg, uint16_t value)
+ {
+-	uint8_t cmd[4] = { (uint8_t) (reg & 0xff),
+-		(uint8_t) ((reg >> 8) & 0xff),
+-		(uint8_t) (value & 0xff),
+-		(uint8_t) ((value >> 8) & 0xff) };
++	uint8_t cmd[4] = {
++		static_cast<uint8_t>(reg & 0xff),
++		static_cast<uint8_t>((reg >> 8) & 0xff),
++		static_cast<uint8_t>(value & 0xff),
++		static_cast<uint8_t>((value >> 8) & 0xff) };
+ 	TRACE("Write register 0x%04x with value 0x%04x\n", reg, value);
+-	status_t status = _FetchBuffer(cmd, sizeof(cmd), fTransferBuffer, 0);
++	status_t status = _ExecCommand(I2C_OP_WRITE_STOP, cmd, sizeof(cmd),
++		NULL, 0);
+ 	TRACE("status=%d\n", status);
+ 	return status;
+ }
+@@ -454,9 +639,9 @@ ELANDevice::_FetchReport(uint8 type, uint8 id, size_t reportSize)
+ 	uint8 reportId = id > 15 ? 15 : id;
+ 	size_t cmdLength = 6;
+ 	uint8 cmd[] = {
+-		(uint8)(fDescriptor.wCommandRegister & 0xff),
+-		(uint8)(fDescriptor.wCommandRegister >> 8),
+-		(uint8)(reportId | (type << 4)),
++		static_cast<uint8>(fDescriptor.wCommandRegister & 0xff),
++		static_cast<uint8>(fDescriptor.wCommandRegister >> 8),
++		static_cast<uint8>(reportId | (type << 4)),
+ 		I2C_HID_CMD_GET_REPORT,
+ 		0, 0, 0,
+ 	};
+@@ -468,10 +653,10 @@ ELANDevice::_FetchReport(uint8 type, uint8 id, size_t reportSize)
+ 		cmdLength++;
+ 		reportIdLength++;
+ 	}
+-	cmd[dataOffset++] = fDescriptor.wDataRegister & 0xff;
+-	cmd[dataOffset++] = fDescriptor.wDataRegister >> 8;
++	cmd[dataOffset++] = static_cast<uint8>(fDescriptor.wDataRegister & 0xff);
++	cmd[dataOffset++] = static_cast<uint8>(fDescriptor.wDataRegister >> 8);
+ 
+-	size_t bufferLength = reportSize + reportIdLength + 2;
++	size_t bufferLength = reportSize + static_cast<size_t>(reportIdLength) + 2;
+ 
+ 	status_t status = _FetchBuffer(cmd, cmdLength, fTransferBuffer,
+ 		bufferLength);
+@@ -480,7 +665,9 @@ ELANDevice::_FetchReport(uint8 type, uint8 id, size_t reportSize)
+ 		return status;
+ 	}
+ 
+-	uint16 actualLength = fTransferBuffer[0] | (fTransferBuffer[1] << 8);
++	uint16 actualLength = static_cast<uint16>(
++		static_cast<uint16>(fTransferBuffer[0])
++		| (static_cast<uint16>(fTransferBuffer[1]) << 8));
+ 	TRACE("_FetchReport %" B_PRIuSIZE " %" B_PRIu16 "\n", reportSize,
+ 		actualLength);
+ 
+@@ -491,7 +678,8 @@ ELANDevice::_FetchReport(uint8 type, uint8 id, size_t reportSize)
+ 
+ 	atomic_set(&fTransferScheduled, 0);
+ 	_SetReport(status,
+-		(uint8*)((addr_t)fTransferBuffer + 2), actualLength);
++		reinterpret_cast<uint8 *>(fTransferBuffer + 2),
++		static_cast<size_t>(actualLength));
+ 	return B_OK;
+ }
+ 
+@@ -519,10 +707,12 @@ ELANDevice::_SetReport(status_t status, uint8 *report, size_t length)
+ 	}
+ 
+ 	fReportStatus = status;
+-	fCurrentReportLength = length;
++	fCurrentReportLength = static_cast<int>(length);
+ 	memset(fCurrentReport, 0, sizeof(fCurrentReport));
+-	if (report && status == B_OK)
+-		memcpy(fCurrentReport, report, MIN(sizeof(fCurrentReport), length));
++	if (report && status == B_OK) {
++		memcpy(fCurrentReport, report,
++			std::min(sizeof(fCurrentReport), length));
++	}
+ 	fConditionVariable.NotifyAll();
+ }
+ 
+@@ -543,7 +733,7 @@ ELANDevice::_ExecCommand(i2c_op op, uint8* cmd, size_t cmdLength, void* buffer,
+ 	status_t status = fI2C->acquire_bus(fI2CCookie);
+ 	if (status != B_OK)
+ 		return status;
+-	status = fI2C->exec_command(fI2CCookie, I2C_OP_READ_STOP, cmd, cmdLength,
++	status = fI2C->exec_command(fI2CCookie, op, cmd, cmdLength,
+ 		buffer, bufferLength);
+ 	fI2C->release_bus(fI2CCookie);
+ 	return status;
+diff --git a/src/add-ons/kernel/drivers/input/i2c_elan/ELANDevice.h b/src/add-ons/kernel/drivers/input/i2c_elan/ELANDevice.h
+index 252477eb..4d961a14 100644
+--- a/src/add-ons/kernel/drivers/input/i2c_elan/ELANDevice.h
++++ b/src/add-ons/kernel/drivers/input/i2c_elan/ELANDevice.h
+@@ -83,9 +83,10 @@ private:
+ 			i2c_device			fI2CCookie;
+ 
+ 			uint32				fLastButtons;
+-			uint32				fClickCount;
++			uint32				fButtonReleaseCount;
+ 			bigtime_t			fLastClickTime;
+-			bigtime_t			fClickSpeed;
++			int32				fPinchDistance;
++			uint8				fLastFingerCountForPinch;
+ 
+ 			status_t			fReportStatus;
+ 			uint8				fCurrentReport[TRANSFER_BUFFER_SIZE];
