@@ -135,6 +135,16 @@ input-server mouse add-on translates that distance delta into wheel-style
 movement. The kernel driver uses an integer square-root helper rather than
 `sqrtf`, because kernel add-ons are linked without the normal math library.
 
+The kernel-side changes intentionally avoid STL containers, C++ algorithms,
+exceptions, RTTI, and floating-point helpers. The driver stays with C headers,
+fixed-size buffers, Haiku kernel allocation patterns, and integer arithmetic so
+it does not pull unexpected C++ runtime or libm dependencies into kernel space.
+
+The report reader also treats the device's length field as untrusted. I2C HID
+reports are copied only up to the number of bytes requested into the transfer
+buffer, even if the report header advertises a larger payload. That keeps a bad
+or surprising device packet from turning into an out-of-bounds kernel copy.
+
 ## Differences From Linux And ChromeOS
 
 The protocol interpretation follows Linux and ChromeOS:

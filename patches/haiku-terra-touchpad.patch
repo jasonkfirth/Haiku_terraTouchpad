@@ -139,22 +139,29 @@ index ff70c543..849114a2 100644
  	{"808662C1", PCH_ATOM},
  	{"AMD0010", PCH_ATOM},
  	{"AMDI0010", PCH_ATOM},
+@@ -168,6 +169,7 @@ init_device(device_node* node, void** device_cookie)
+ 
+ 	// Attach devices for I2C resources
+ 	struct pch_i2c_crs crs;
++	memset(&crs, 0, sizeof(crs));
+ 	status = acpi->walk_resources(device, (ACPI_STRING)"_CRS",
+ 		pch_i2c_scan_parse_callback, &crs);
+ 	if (status != B_OK) {
 @@ -280,4 +281,3 @@ driver_module_info gPchI2cAcpiDevice = {
  	NULL,	// device removed
  };
- 
+  
 -
 diff --git a/src/add-ons/kernel/drivers/input/i2c_elan/Driver.cpp b/src/add-ons/kernel/drivers/input/i2c_elan/Driver.cpp
 index 34b1dad0..71637a9c 100644
 --- a/src/add-ons/kernel/drivers/input/i2c_elan/Driver.cpp
 +++ b/src/add-ons/kernel/drivers/input/i2c_elan/Driver.cpp
-@@ -24,7 +24,9 @@
+@@ -24,7 +24,8 @@
  
  #include <new>
  #include <stdio.h>
-+#include <cstdlib>
++#include <stdlib.h>
  #include <string.h>
-+#include <cstring>
  
  
  
@@ -382,12 +389,10 @@ diff --git a/src/add-ons/kernel/drivers/input/i2c_elan/ELANDevice.cpp b/src/add-
 index e61acb01..8620d9bc 100644
 --- a/src/add-ons/kernel/drivers/input/i2c_elan/ELANDevice.cpp
 +++ b/src/add-ons/kernel/drivers/input/i2c_elan/ELANDevice.cpp
-@@ -22,11 +22,25 @@
+@@ -22,11 +22,24 @@
  #include <string.h>
  #include <unistd.h>
  #include <new>
-+#include <cstring>
-+#include <algorithm>
  
  #define LO_ELAN_REPORT_SIZE 32
  #define HI_ELAN_REPORT_SIZE 37
@@ -494,9 +499,11 @@ index e61acb01..8620d9bc 100644
  				return B_OK;
  
  			return B_ERROR;
-@@ -189,7 +234,8 @@ ELANDevice::Control(uint32 op, void *buffer,
+@@ -189,7 +234,10 @@ ELANDevice::Control(uint32 op, void *buffer,
  			if (length < sizeof(touchpad_read))
  				return B_BUFFER_OVERFLOW;
++			if (!IS_USER_ADDRESS(buffer))
++				return B_BAD_ADDRESS;
  
 -			if (user_memcpy(&read.timeout, &(((touchpad_read*)buffer)->timeout),
 +			const touchpad_read* typedBuffer = static_cast<const touchpad_read *>(buffer);
@@ -580,7 +587,7 @@ index e61acb01..8620d9bc 100644
  
  			w = MAX((wh >> 4) & 0xf, wh & 0xf);
  
-@@ -332,19 +405,124 @@ ELANDevice::_ReadAndParseReport(touchpad_movement *info, bigtime_t timeout, int
+@@ -332,19 +405,139 @@ ELANDevice::_ReadAndParseReport(touchpad_movement *info, bigtime_t timeout, int
  			sumz += z;
  
  			TRACE("x=%d, y=%d, z=%d, w=%d, wh=0x%x\n", x, y, z, w, wh);
@@ -770,19 +777,31 @@ index e61acb01..8620d9bc 100644
  		power,
  		I2C_HID_CMD_SET_POWER
  	};
-@@ -422,14 +604,15 @@ status_t
+@@ -422,14 +604,25 @@ status_t
  ELANDevice::_ReadRegister(uint16_t reg, size_t length, void *value)
  {
++	if (value == NULL || length == 0 || length > TRANSFER_BUFFER_SIZE)
++		return B_BAD_VALUE;
++
  	uint8_t cmd[2] = {
 -		(uint8_t) (reg & 0xff), (uint8_t) ((reg >> 8) & 0xff) };
 +		static_cast<uint8_t>(reg & 0xff),
 +		static_cast<uint8_t>((reg >> 8) & 0xff) };
  	status_t status = _FetchBuffer(cmd, sizeof(cmd), fTransferBuffer,
  		length);
- 	TRACE("Read register 0x%04x with value 0x%02x 0x%02x status=%d\n",
- 		reg, fTransferBuffer[0], fTransferBuffer[1], status);
+-	TRACE("Read register 0x%04x with value 0x%02x 0x%02x status=%d\n",
+-		reg, fTransferBuffer[0], fTransferBuffer[1], status);
  	if (status != B_OK)
  		return status;
++
++	if (length >= 2) {
++		TRACE("Read register 0x%04x with value 0x%02x 0x%02x\n",
++			reg, fTransferBuffer[0], fTransferBuffer[1]);
++	} else {
++		TRACE("Read register 0x%04x with value 0x%02x\n",
++			reg, fTransferBuffer[0]);
++	}
++
 -	memcpy(value, fTransferBuffer, length);
 +	memcpy(value, fTransferBuffer, static_cast<size_t>(length));
  	return B_OK;
@@ -808,7 +827,11 @@ index e61acb01..8620d9bc 100644
  	TRACE("status=%d\n", status);
  	return status;
  }
-@@ -454,9 +639,9 @@ ELANDevice::_FetchReport(uint8 type, uint8 id, size_t reportSize)
+@@ -454,10 +639,13 @@ ELANDevice::_FetchReport(uint8 type, uint8 id, size_t reportSize)
+ {
++	if (reportSize == 0 || reportSize > TRANSFER_BUFFER_SIZE - 3)
++		return B_BAD_VALUE;
++
  	uint8 reportId = id > 15 ? 15 : id;
  	size_t cmdLength = 6;
  	uint8 cmd[] = {
@@ -821,7 +844,7 @@ index e61acb01..8620d9bc 100644
  		I2C_HID_CMD_GET_REPORT,
  		0, 0, 0,
  	};
-@@ -468,10 +653,10 @@ ELANDevice::_FetchReport(uint8 type, uint8 id, size_t reportSize)
+@@ -468,10 +656,12 @@ ELANDevice::_FetchReport(uint8 type, uint8 id, size_t reportSize)
  		cmdLength++;
  		reportIdLength++;
  	}
@@ -832,10 +855,12 @@ index e61acb01..8620d9bc 100644
  
 -	size_t bufferLength = reportSize + reportIdLength + 2;
 +	size_t bufferLength = reportSize + static_cast<size_t>(reportIdLength) + 2;
++	if (bufferLength > TRANSFER_BUFFER_SIZE)
++		return B_BAD_VALUE;
  
  	status_t status = _FetchBuffer(cmd, cmdLength, fTransferBuffer,
  		bufferLength);
-@@ -480,7 +665,9 @@ ELANDevice::_FetchReport(uint8 type, uint8 id, size_t reportSize)
+@@ -480,18 +670,29 @@ ELANDevice::_FetchReport(uint8 type, uint8 id, size_t reportSize)
  		return status;
  	}
  
@@ -846,7 +871,20 @@ index e61acb01..8620d9bc 100644
  	TRACE("_FetchReport %" B_PRIuSIZE " %" B_PRIu16 "\n", reportSize,
  		actualLength);
  
-@@ -491,7 +678,8 @@ ELANDevice::_FetchReport(uint8 type, uint8 id, size_t reportSize)
+-	if (actualLength <= 2 || actualLength == 0xffff || bufferLength == 0)
++	if (actualLength <= 2 || actualLength == 0xffff || bufferLength == 0)
+ 		actualLength = 0;
+-	else
++	else {
+ 		actualLength -= 2;
++		const size_t receivedPayloadLength = bufferLength - 2;
++		if (actualLength > receivedPayloadLength) {
++			TRACE_ALWAYS("ELAN report length %" B_PRIu16
++				" exceeds received payload %" B_PRIuSIZE "\n",
++				actualLength, receivedPayloadLength);
++			actualLength = static_cast<uint16>(receivedPayloadLength);
++		}
++	}
  
  	atomic_set(&fTransferScheduled, 0);
  	_SetReport(status,
@@ -867,12 +905,30 @@ index e61acb01..8620d9bc 100644
 -		memcpy(fCurrentReport, report, MIN(sizeof(fCurrentReport), length));
 +	if (report && status == B_OK) {
 +		memcpy(fCurrentReport, report,
-+			std::min(sizeof(fCurrentReport), length));
++			MIN(sizeof(fCurrentReport), length));
 +	}
  	fConditionVariable.NotifyAll();
  }
  
-@@ -543,7 +733,7 @@ ELANDevice::_ExecCommand(i2c_op op, uint8* cmd, size_t cmdLength, void* buffer,
+@@ -535,5 +737,10 @@ ELANDevice::_FetchBuffer(uint8* cmd, size_t cmdLength, void* buffer,
+ 	size_t bufferLength)
+ {
++	if (cmd == NULL || cmdLength == 0)
++		return B_BAD_VALUE;
++	if (buffer == NULL && bufferLength != 0)
++		return B_BAD_VALUE;
++
+ 	return _ExecCommand(I2C_OP_READ_STOP, cmd, cmdLength,
+ 		buffer, bufferLength);
+ }
+@@ -543,9 +750,14 @@ ELANDevice::_ExecCommand(i2c_op op, uint8* cmd, size_t cmdLength, void* buffer,
+ 	size_t bufferLength)
+ {
++	if (cmd == NULL || cmdLength == 0)
++		return B_BAD_VALUE;
++	if (buffer == NULL && bufferLength != 0)
++		return B_BAD_VALUE;
++
  	status_t status = fI2C->acquire_bus(fI2CCookie);
  	if (status != B_OK)
  		return status;
