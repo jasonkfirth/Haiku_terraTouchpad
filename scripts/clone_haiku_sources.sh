@@ -1,99 +1,26 @@
 #!/usr/bin/env bash
-
-#
-#     Project: Haiku Terra Touchpad Port
-#     ----------------------------------
-#
-#     File: clone_haiku_sources.sh
-#
-#     Purpose:
-#
-#         Fetch or update the official Haiku and buildtools source trees used
-#         to build the Terra touchpad driver path.
-#
-#     Responsibilities:
-#
-#         - clone the upstream Haiku tree when it is missing
-#         - clone the upstream buildtools tree when it is missing
-#         - fast-forward existing checkouts when they already exist
-#
-#     This file intentionally does NOT contain:
-#
-#         - driver staging logic
-#         - build commands
-#         - host package installation
-#
-
+# Project: Haiku Terra Touchpad Port
+# File: clone_haiku_sources.sh
+# Purpose: obtain the exact Beta 6 source used by the maintained overlay.
+# Responsibilities: pin revision and preserve existing source checkouts.
+# This does not install compilers, modify existing checkouts or deploy drivers.
 set -euo pipefail
-IFS=$'\n\t'
-
-
-# --------------------------------------------------------------------------- #
-# Configuration                                                               #
-# --------------------------------------------------------------------------- #
-
-SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(cd -- "$(dirname -- "$0")" && pwd)"
 REPO_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
-DOWNLOAD_ROOT="${REPO_ROOT}/third_party/upstream"
-
-HAIKU_SOURCE_DIR="${DOWNLOAD_ROOT}/haiku"
-BUILDTOOLS_SOURCE_DIR="${DOWNLOAD_ROOT}/buildtools"
-
-HAIKU_REMOTE_URL="${HAIKU_REMOTE_URL:-https://review.haiku-os.org/haiku.git}"
-BUILDTOOLS_REMOTE_URL="${BUILDTOOLS_REMOTE_URL:-https://review.haiku-os.org/buildtools.git}"
-
-
-# --------------------------------------------------------------------------- #
-# Logging                                                                     #
-# --------------------------------------------------------------------------- #
-
-log()
-{
-	printf '[clone-haiku] %s\n' "$*"
+source "${REPO_ROOT}/config/haiku_revision.sh"
+HAIKU_TOP="${HAIKU_TOP:-${REPO_ROOT}/third_party/upstream/haiku-beta6}"
+command -v git >/dev/null
+if [[ ! -e "${HAIKU_TOP}" ]]; then
+	git clone --filter=blob:none --no-checkout --single-branch --branch "${HAIKU_BRANCH}" \
+		"${HAIKU_REMOTE_URL:-https://github.com/haiku/haiku.git}" "${HAIKU_TOP}"
+	git -C "${HAIKU_TOP}" -c core.autocrlf=false checkout --detach "${HAIKU_REVISION}"
+fi
+[[ -d "${HAIKU_TOP}/.git" || -f "${HAIKU_TOP}/.git" ]] || {
+	printf 'Expected a Haiku Git checkout: %s\n' "${HAIKU_TOP}" >&2; exit 1;
 }
-
-
-die()
-{
-	printf '[clone-haiku] error: %s\n' "$*" >&2
+[[ "$(git -C "${HAIKU_TOP}" rev-parse HEAD)" == "${HAIKU_REVISION}" ]] || {
+	printf 'Existing checkout is not the pinned Beta 6 revision: %s\n' "${HAIKU_TOP}" >&2
 	exit 1
 }
-
-
-# --------------------------------------------------------------------------- #
-# Git helpers                                                                 #
-# --------------------------------------------------------------------------- #
-
-clone_or_update_repo()
-{
-	local remote_url="$1"
-	local target_dir="$2"
-
-	if [[ -d "${target_dir}/.git" ]]; then
-		log "Updating $(basename "${target_dir}")"
-		git -C "${target_dir}" pull --ff-only
-		return
-	fi
-
-	log "Cloning ${remote_url}"
-	mkdir -p "$(dirname "${target_dir}")"
-	git clone --depth 1 "${remote_url}" "${target_dir}"
-}
-
-
-# --------------------------------------------------------------------------- #
-# Main                                                                        #
-# --------------------------------------------------------------------------- #
-
-main()
-{
-	command -v git >/dev/null 2>&1 || die "git is required"
-
-	clone_or_update_repo "${HAIKU_REMOTE_URL}" "${HAIKU_SOURCE_DIR}"
-	clone_or_update_repo "${BUILDTOOLS_REMOTE_URL}" "${BUILDTOOLS_SOURCE_DIR}"
-}
-
-
-main "$@"
-
+printf 'Haiku Beta 6 source: %s (%s)\n' "${HAIKU_TOP}" "${HAIKU_REVISION}"
 # end of clone_haiku_sources.sh

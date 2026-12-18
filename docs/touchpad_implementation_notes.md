@@ -27,6 +27,11 @@
 
 ## Result
 
+Historical note: this document describes the earlier hardware-tested port and
+the `0.1.0-1` package. The maintained Beta 6 source, new build workflow and
+current validation limits are documented in [Beta 6 hardening](beta6_hardening.md).
+The success statements below do not certify the new source revision on hardware.
+
 The Asus C202S/C202SA Terra touchpad now works through Haiku's normal input
 stack. The working path uses the existing Haiku Intel PCH I2C bus driver, the
 existing Haiku ELAN I2C input driver, and the existing input-server mouse add-on

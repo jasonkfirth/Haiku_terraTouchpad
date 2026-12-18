@@ -35,13 +35,14 @@ IFS=$'\n\t'
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
+source "${REPO_ROOT}/config/haiku_revision.sh"
 
 PACKAGE_NAME="${PACKAGE_NAME:-haiku_terra_touchpad}"
-PACKAGE_VERSION="${PACKAGE_VERSION:-0.1.0-1}"
+PACKAGE_VERSION="${PACKAGE_VERSION:-0.2.3-1}"
 PACKAGE_ARCH="${PACKAGE_ARCH:-x86_64}"
 ARTIFACT_DIR="${ARTIFACT_DIR:-${REPO_ROOT}/out/haiku-touchpad-driver}"
 DIST_DIR="${DIST_DIR:-${REPO_ROOT}/dist}"
-STAGING_DIR="${STAGING_DIR:-${REPO_ROOT}/out/hpkg-staging/${PACKAGE_NAME}}"
+STAGING_DIR="${STAGING_DIR:-}"
 PACKAGE_FILE="${PACKAGE_FILE:-${DIST_DIR}/${PACKAGE_NAME}-${PACKAGE_VERSION}-${PACKAGE_ARCH}.hpkg}"
 
 DO_BUILD=1
@@ -161,7 +162,7 @@ provides {
 	${PACKAGE_NAME} = ${PACKAGE_VERSION}
 }
 requires {
-	haiku >= r1~beta5 base
+	haiku >= r1~beta6 base
 }
 freshens {
 	haiku
@@ -172,8 +173,13 @@ EOF
 
 stage_package()
 {
-	rm -rf -- "${STAGING_DIR}"
-	mkdir -p "${STAGING_DIR}"
+	if [[ -z "${STAGING_DIR}" ]]; then
+		mkdir -p "${REPO_ROOT}/out/hpkg-staging"
+		STAGING_DIR="$(mktemp -d "${REPO_ROOT}/out/hpkg-staging/terra.XXXXXXXX")"
+	else
+		[[ ! -e "${STAGING_DIR}" ]] || die "staging directory already exists"
+		mkdir -p "${STAGING_DIR}"
+	fi
 
 	stage_file \
 		"${ARTIFACT_DIR}/pch_i2c" \
@@ -188,6 +194,10 @@ stage_package()
 		"${STAGING_DIR}/add-ons/input_server/devices/mouse"
 
 	write_package_info
+	mkdir -p "${STAGING_DIR}/documentation/packages/${PACKAGE_NAME}"
+	cp -- "${REPO_ROOT}/LICENSE" "${ARTIFACT_DIR}/HAIKU_REVISION" \
+		"${ARTIFACT_DIR}/PATCH_SHA256" \
+		"${ARTIFACT_DIR}/SHA256SUMS" "${STAGING_DIR}/documentation/packages/${PACKAGE_NAME}/"
 }
 
 
@@ -195,7 +205,7 @@ create_package()
 {
 	require_tool package
 	mkdir -p "${DIST_DIR}"
-	rm -f -- "${PACKAGE_FILE}"
+	[[ ! -e "${PACKAGE_FILE}" ]] || die "package file already exists"
 	package create -C "${STAGING_DIR}" "${PACKAGE_FILE}"
 	log "Package: ${PACKAGE_FILE}"
 }
@@ -208,10 +218,27 @@ create_package()
 main()
 {
 	parse_arguments "$@"
+	require_tool package
+	require_tool sha256sum
+	[[ "${PACKAGE_ARCH}" == x86_64 ]] || die "only Beta 6 x86_64 is supported"
+	[[ "${PACKAGE_NAME}" =~ ^[a-z0-9_]+$ ]] || die "invalid package name"
+	[[ "${PACKAGE_VERSION}" =~ ^[a-zA-Z0-9.~+_-]+$ ]] || die "invalid package version"
+	[[ ! -e "${PACKAGE_FILE}" ]] || die "package file already exists"
 
 	if [[ "${DO_BUILD}" -eq 1 ]]; then
-		"${SCRIPT_DIR}/build_haiku_touchpad_driver.sh"
+		bash "${SCRIPT_DIR}/build_haiku_touchpad_driver.sh"
 	fi
+	require_artifact "${ARTIFACT_DIR}/HAIKU_REVISION"
+	require_artifact "${ARTIFACT_DIR}/PATCH_SHA256"
+	require_artifact "${ARTIFACT_DIR}/SHA256SUMS"
+	[[ "$(< "${ARTIFACT_DIR}/HAIKU_REVISION")" == "${HAIKU_REVISION}" ]] \
+		|| die "artifacts were not built against the pinned Beta 6 source"
+	local patch_hash
+	patch_hash="$(sha256sum "${REPO_ROOT}/patches/haiku-terra-touchpad.patch" | cut -d ' ' -f 1)"
+	[[ "$(< "${ARTIFACT_DIR}/PATCH_SHA256")" == "${patch_hash}" ]] \
+		|| die "artifacts do not match the current source patch"
+	(cd "${ARTIFACT_DIR}"; sha256sum -c SHA256SUMS)
+	bash "${SCRIPT_DIR}/generate_patch.sh" --check
 
 	stage_package
 	create_package

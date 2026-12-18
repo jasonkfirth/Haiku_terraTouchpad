@@ -1,0 +1,14 @@
+# Project: Haiku Terra Touchpad Port
+# File: Jamfile
+# Purpose: build the ELAN kernel add-on with Haiku's native build rules.
+# Contains no host test or packaging logic.
+SubDir HAIKU_TOP src add-ons kernel drivers input i2c_elan ;
+
+SubDirC++Flags -fno-rtti -fno-exceptions ;
+SubDirSysHdrs $(HAIKU_TOP) headers os drivers ;
+UsePrivateHeaders [ FDirName kernel util ] input drivers device i2c ;
+UsePrivateKernelHeaders ;
+
+KernelAddon i2c_elan : Driver.cpp ELANDevice.cpp ELANReport.cpp ;
+
+# end of Jamfile

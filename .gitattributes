@@ -1,0 +1,15 @@
+# Project: Haiku Terra Touchpad Port; File: .gitattributes
+# Purpose: keep portable source, patches and shell scripts in LF form.
+# Contains no build or deployment configuration.
+*.sh text eol=lf
+*.cpp text eol=lf
+*.h text eol=lf
+Jamfile text eol=lf
+# Unified diff context requires a leading space, even before tabs or empty lines.
+# Validate the patch's added code with git apply --whitespace=error-all instead.
+*.patch text eol=lf -whitespace
+# This imported header retains upstream whitespace. Patch validation still
+# checks new lines against the pinned Haiku source.
+/src/add-ons/input_server/devices/mouse/movement_maker.h -whitespace
+*.md text eol=lf
+# end of .gitattributes

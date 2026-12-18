@@ -1,42 +1,87 @@
 # Project: Haiku Terra Touchpad Port
-#
-# Purpose:
-#   Keep this release repository focused on the files we created for the
-#   Terra touchpad port.
-#
-# Responsibilities:
-#   - ignore old source trees, local checkouts, and build artifacts
-#   - allow the public documentation, scripts, patch, and release package
-#   - avoid accidentally committing unrelated Haiku or EC work
-#
-# This file intentionally does NOT contain:
-#   - machine-specific paths
-#   - remote deployment details
-#   - private credentials
+# File: .gitignore
+# Purpose: allow reviewed public release files.
+# Local checkouts, field deployment tools and generated artifacts stay local.
 
-# Ignore everything by default. This repository is a small release wrapper,
-# not a full Haiku source checkout.
 *
 
-# Repository metadata and top-level documentation.
+# Repository metadata and licensing.
+!/.gitattributes
 !/.gitignore
+!/LICENSE
 !/README.md
 
-# Public documentation created for this touchpad port.
-!/docs/
-!/docs/*.md
-
-# Reproducible build, lint, source-fetch, and package scripts.
-!/scripts/
-!/scripts/*.sh
-
-# Patch against the upstream Haiku tree.
-!/patches/
-!/patches/*.patch
-
-# Distribution artifacts we intentionally publish.
+# Public hardware notes, test results and package provenance.
 !/dist/
 !/dist/README.md
-!/dist/*.hpkg
+!/docs/
+!/docs/beta6_hardening.md
+!/docs/clickpad_behavior_audit_20260913.md
+!/docs/clickpad_update_20260913.md
+!/docs/native_beta6_install_20260912.md
+!/docs/tap_regression_20260913.md
+!/docs/terra_touchpad_driver_notes.md
+!/docs/touchpad_implementation_notes.md
+!/docs/touchpad_probe_notes.md
+
+# Build, validation and package tools, plus the pinned revision.
+!/config/
+!/config/haiku_revision.sh
+!/scripts/
+!/scripts/build_haiku_touchpad_driver.sh
+!/scripts/check_haiku_beta6.sh
+!/scripts/clone_haiku_sources.sh
+!/scripts/create_haiku_touchpad_hpkg.sh
+!/scripts/fuzz_touchpad.sh
+!/scripts/generate_patch.sh
+!/scripts/lint_touchpad_driver_strict.sh
+!/scripts/prepare_haiku_beta6.sh
+!/scripts/test_touchpad.sh
+
+# Maintained source overlay and portable regression tests.
+!/headers/
+!/headers/private/
+!/headers/private/input/
+!/headers/private/input/elan_touchpad.h
+!/src/
+!/src/add-ons/
+!/src/add-ons/input_server/
+!/src/add-ons/input_server/devices/
+!/src/add-ons/input_server/devices/mouse/
+!/src/add-ons/input_server/devices/mouse/MouseInputDevice.cpp
+!/src/add-ons/input_server/devices/mouse/movement_maker.cpp
+!/src/add-ons/input_server/devices/mouse/movement_maker.h
+!/src/add-ons/kernel/
+!/src/add-ons/kernel/busses/
+!/src/add-ons/kernel/busses/i2c/
+!/src/add-ons/kernel/busses/i2c/pch/
+!/src/add-ons/kernel/busses/i2c/pch/pch_i2c_acpi.cpp
+!/src/add-ons/kernel/drivers/
+!/src/add-ons/kernel/drivers/input/
+!/src/add-ons/kernel/drivers/input/i2c_elan/
+!/src/add-ons/kernel/drivers/input/i2c_elan/Driver.cpp
+!/src/add-ons/kernel/drivers/input/i2c_elan/Driver.h
+!/src/add-ons/kernel/drivers/input/i2c_elan/ELANDevice.cpp
+!/src/add-ons/kernel/drivers/input/i2c_elan/ELANDevice.h
+!/src/add-ons/kernel/drivers/input/i2c_elan/ELANReport.cpp
+!/src/add-ons/kernel/drivers/input/i2c_elan/ELANReport.h
+!/src/add-ons/kernel/drivers/input/i2c_elan/Jamfile
+!/tests/
+!/tests/FuzzELANReport.cpp
+!/tests/TouchpadTests.cpp
+!/tests/host/
+!/tests/host/Drivers.h
+!/tests/host/KernelExport.h
+!/tests/host/OS.h
+!/tests/host/SupportDefs.h
+!/tests/host/i2c.h
+!/tests/host/kernel.h
+!/tests/host/lock.h
+!/tests/host/util/
+!/tests/host/util/AutoLock.h
+
+# Distribution patch against the upstream Haiku tree.
+!/patches/
+!/patches/haiku-terra-touchpad.patch
 
 # end of .gitignore
